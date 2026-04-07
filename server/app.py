@@ -48,19 +48,12 @@ def root():
 def ui_debug():
     """Shows Gradio load error if UI failed to mount."""
     if _gradio_error:
-        return {"gradio_loaded": False, "error": _gradio_error}
-    return {"gradio_loaded": True, "ui_path": "/ui"}
-
-
-@app.get("/ui", include_in_schema=False)
-def ui_fallback():
-    """Fallback shown only if Gradio failed to mount (Gradio overrides this route when loaded)."""
-    if _gradio_error:
         return HTMLResponse(f"""
         <h2>Gradio UI failed to load</h2>
         <p>Use <a href="/docs">/docs</a> for the API.</p>
         <pre style="background:#fee;padding:12px">{_gradio_error}</pre>
         """)
+    return {"gradio_loaded": True, "ui_path": "/ui"}
 
 
 @app.get("/health")
