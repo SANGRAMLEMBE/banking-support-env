@@ -331,11 +331,6 @@ def create_gradio_app() -> gr.Blocks:
                 chatbot = gr.Chatbot(
                     label="💬 Customer Conversation",
                     height=420,
-                    bubble_full_width=False,
-                    avatar_images=(
-                        "https://api.dicebear.com/7.x/personas/svg?seed=customer",
-                        "https://api.dicebear.com/7.x/personas/svg?seed=agent",
-                    ),
                 )
                 tool_result_box = gr.Textbox(
                     label="🔧 Last Tool Result", interactive=False, lines=3,
