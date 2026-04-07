@@ -1,0 +1,47 @@
+spec_version: 1
+name: banking_support
+type: environment
+version: "1.0.0"
+description: >
+  A realistic banking/fintech customer support simulation environment.
+  AI agents handle customer queries including suspicious transactions, fraud disputes,
+  and complex escalation scenarios using tools like account lookup, fraud detection,
+  card blocking, and refund initiation. Features 3 difficulty-graded tasks with
+  deterministic graders and partial-credit reward shaping.
+
+runtime:
+  image: banking-support-env:latest
+  port: 7860
+
+app:
+  module: server.app
+  attr: app
+
+tasks:
+  - name: balance_inquiry
+    difficulty: easy
+    description: "Customer has an unrecognized charge. Agent must look up account, review transactions, and explain the charge."
+  - name: fraud_dispute
+    difficulty: medium
+    description: "Customer reports stolen card with multiple unauthorized purchases. Agent must verify, check fraud, block card, and initiate refund."
+  - name: complex_escalation
+    difficulty: hard
+    description: "Unauthorized high-value wire transfers with pending transaction, frozen account, and regulatory compliance requirements."
+
+tools:
+  - get_account
+  - get_transactions
+  - check_fraud
+  - block_card
+  - initiate_refund
+  - escalate
+
+metadata:
+  author: "Team Sangram"
+  domain: "fintech"
+  tags:
+    - banking
+    - customer-support
+    - fraud-detection
+    - fintech
+    - real-world
