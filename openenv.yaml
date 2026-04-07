@@ -1,13 +1,14 @@
 spec_version: 1
 name: banking_support
 type: environment
-version: "1.0.0"
+version: "2.0.0"
 description: >
   A realistic banking/fintech customer support simulation environment.
   AI agents handle customer queries including suspicious transactions, fraud disputes,
-  and complex escalation scenarios using tools like account lookup, fraud detection,
-  card blocking, and refund initiation. Features 3 difficulty-graded tasks with
-  deterministic graders and partial-credit reward shaping.
+  duplicate EMI debits, account takeover attacks, and complex escalation scenarios
+  using tools like account lookup, fraud detection, card blocking, refund initiation,
+  fee waiver, and escalation. Features 5 difficulty-graded tasks with deterministic
+  graders, partial-credit reward shaping, and a /grade endpoint for rubric transparency.
 
 runtime:
   image: banking-support-env:latest
@@ -20,13 +21,24 @@ app:
 tasks:
   - name: balance_inquiry
     difficulty: easy
+    optimal_steps: 4
     description: "Customer has an unrecognized charge. Agent must look up account, review transactions, and explain the charge."
   - name: fraud_dispute
     difficulty: medium
+    optimal_steps: 6
     description: "Customer reports stolen card with multiple unauthorized purchases. Agent must verify, check fraud, block card, and initiate refund."
+  - name: loan_emi_dispute
+    difficulty: medium
+    optimal_steps: 5
+    description: "Customer's EMI was double-debited due to system error, triggering an overdraft fee. Agent must refund duplicate and waive the fee."
   - name: complex_escalation
     difficulty: hard
-    description: "Unauthorized high-value wire transfers with pending transaction, frozen account, and regulatory compliance requirements."
+    optimal_steps: 8
+    description: "Unauthorized high-value wire transfers with pending transaction, frozen account, and regulatory compliance requirements (SAR filing)."
+  - name: account_takeover
+    difficulty: hard
+    optimal_steps: 7
+    description: "Active account takeover attempt. No money lost yet. Agent must proactively block card, escalate to security, and NOT initiate any refund."
 
 tools:
   - get_account
@@ -34,10 +46,11 @@ tools:
   - check_fraud
   - block_card
   - initiate_refund
+  - waive_fee
   - escalate
 
 metadata:
-  author: "Team Sangram"
+  author: "Team WIZARDIAN"
   domain: "fintech"
   tags:
     - banking
@@ -45,3 +58,5 @@ metadata:
     - fraud-detection
     - fintech
     - real-world
+    - regulatory-compliance
+    - account-security

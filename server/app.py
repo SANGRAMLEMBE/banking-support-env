@@ -90,6 +90,27 @@ def get_state():
     }
 
 
+@app.get("/grade")
+def grade():
+    env = _envs.get("default")
+    if env is None:
+        return {"error": "Call /reset first"}
+    return env.get_rubric_report()
+
+
+@app.get("/tasks")
+def list_tasks():
+    return {
+        "tasks": [
+            {"name": "balance_inquiry", "difficulty": "easy", "optimal_steps": 4},
+            {"name": "fraud_dispute", "difficulty": "medium", "optimal_steps": 6},
+            {"name": "loan_emi_dispute", "difficulty": "medium", "optimal_steps": 5},
+            {"name": "complex_escalation", "difficulty": "hard", "optimal_steps": 8},
+            {"name": "account_takeover", "difficulty": "hard", "optimal_steps": 7},
+        ]
+    }
+
+
 def main():
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=7860)

@@ -39,7 +39,7 @@ API_KEY = os.getenv("HF_TOKEN") or os.getenv("OPENAI_API_KEY") or os.getenv("API
 API_BASE_URL = os.getenv("API_BASE_URL") or "https://router.huggingface.co/v1"
 MODEL_NAME = os.getenv("MODEL_NAME") or "Qwen/Qwen2.5-72B-Instruct"
 
-TASKS = ["balance_inquiry", "fraud_dispute", "complex_escalation"]
+TASKS = ["balance_inquiry", "fraud_dispute", "loan_emi_dispute", "complex_escalation", "account_takeover"]
 BENCHMARK = "banking_support"
 MAX_STEPS = 15
 TEMPERATURE = 0.3
@@ -48,7 +48,7 @@ MAX_TOKENS = 500
 SYSTEM_PROMPT = """You are a professional banking customer support agent. You help customers resolve their banking issues efficiently and following bank policies.
 
 You interact with a banking support environment. Each turn, you must respond with a JSON object containing:
-- "tool_name": (optional) name of tool to use — one of: get_account, get_transactions, check_fraud, block_card, initiate_refund, escalate
+- "tool_name": (optional) name of tool to use — one of: get_account, get_transactions, check_fraud, block_card, initiate_refund, waive_fee, escalate
 - "tool_args": (optional) dict of arguments for the tool (e.g., {"reason": "..."} for escalate)
 - "message": (optional) message to send to the customer
 - "resolve": (optional) set to true when you believe the ticket is fully resolved
@@ -60,7 +60,9 @@ IMPORTANT RULES:
 4. For amounts over Rs 1,00,000, you must escalate — you cannot approve refunds above this limit
 5. Always communicate professionally and empathetically with the customer
 6. File/mention Suspicious Activity Report (SAR) for high-value fraud cases per RBI guidelines
-7. Set resolve=true only when all necessary steps are complete
+7. Use waive_fee tool when a fee was caused by a bank system error
+8. For account_takeover: block card proactively but do NOT initiate any refund (no money was lost)
+9. Set resolve=true only when all necessary steps are complete
 
 Respond ONLY with valid JSON. No extra text, no markdown backticks."""
 
