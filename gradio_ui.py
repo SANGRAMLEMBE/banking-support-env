@@ -1,7 +1,5 @@
 """
 Banking Support Agent — Gradio UI
-Provides an interactive web interface for the banking support environment.
-Judges can manually interact with tasks or watch the AI agent run automatically.
 """
 
 import json
@@ -28,11 +26,11 @@ TASKS = [
 ]
 
 TASK_META = {
-    "balance_inquiry":    ("Easy",   "🟢", "Customer has an unrecognized charge on their account"),
-    "fraud_dispute":      ("Medium", "🟡", "Stolen card with multiple unauthorized purchases"),
-    "loan_emi_dispute":   ("Medium", "🟡", "Duplicate EMI debit caused an overdraft fee"),
-    "complex_escalation": ("Hard",   "🔴", "High-value wire fraud + RBI SAR compliance required"),
-    "account_takeover":   ("Hard",   "🔴", "Active account takeover — no money lost yet"),
+    "balance_inquiry":    ("Easy",   "🟢", "Customer has an unrecognized charge"),
+    "fraud_dispute":      ("Medium", "🟡", "Stolen card with unauthorized purchases"),
+    "loan_emi_dispute":   ("Medium", "🟡", "Duplicate EMI debit + overdraft fee"),
+    "complex_escalation": ("Hard",   "🔴", "High-value wire fraud + SAR compliance"),
+    "account_takeover":   ("Hard",   "🔴", "Active account takeover — no money lost"),
 }
 
 TOOLS = ["get_account", "get_transactions", "check_fraud", "block_card",
@@ -40,32 +38,33 @@ TOOLS = ["get_account", "get_transactions", "check_fraud", "block_card",
 
 SYSTEM_PROMPT = """You are a professional banking customer support agent. You help customers resolve their banking issues efficiently and following bank policies.
 
-You interact with a banking support environment. Each turn, you must respond with a JSON object containing:
-- "tool_name": (optional) name of tool to use — one of: get_account, get_transactions, check_fraud, block_card, initiate_refund, waive_fee, escalate
-- "tool_args": (optional) dict of arguments for the tool (e.g., {"reason": "..."} for escalate)
-- "message": (optional) message to send to the customer
-- "resolve": (optional) set to true when you believe the ticket is fully resolved
+Each turn, respond with a JSON object:
+- "tool_name": one of: get_account, get_transactions, check_fraud, block_card, initiate_refund, waive_fee, escalate
+- "tool_args": dict of arguments
+- "message": message to send to the customer
+- "resolve": set true when fully resolved
 
-IMPORTANT RULES:
-1. Always start by looking up the customer's account (get_account) and transaction history (get_transactions)
-2. Use check_fraud when there are suspicious transactions
-3. Block the card BEFORE initiating refunds for fraud cases
-4. For amounts over Rs 1,00,000, you must escalate — you cannot approve refunds above this limit
-5. Always communicate professionally and empathetically with the customer
-6. File/mention Suspicious Activity Report (SAR) for high-value fraud cases per RBI guidelines
-7. Use waive_fee tool when a fee was caused by a bank system error
-8. For account_takeover: block card proactively but do NOT initiate any refund (no money was lost)
-9. Set resolve=true only when all necessary steps are complete
+RULES:
+1. Start by calling get_account then get_transactions
+2. Use check_fraud for suspicious transactions
+3. Block card BEFORE initiating refunds for fraud
+4. Escalate for amounts over Rs 1,00,000
+5. Mention SAR for high-value fraud (RBI guidelines)
+6. Use waive_fee for bank system errors
+7. For account_takeover: block card but do NOT initiate refund
+8. Set resolve=true only when done
 
-Respond ONLY with valid JSON. No extra text, no markdown backticks."""
+Respond ONLY with valid JSON."""
+
+# Global session (single-user demo)
+SESSION = {"env": None, "rewards": []}
 
 
 # =============================================================================
 # Helpers
 # =============================================================================
 
-def history_to_chat(conversation_history: list) -> list:
-    """Convert env conversation history to Gradio chatbot tuple format."""
+def history_to_chat(conversation_history):
     chat = []
     for msg in conversation_history:
         role = msg.get("role", "")
@@ -80,19 +79,14 @@ def history_to_chat(conversation_history: list) -> list:
     return chat
 
 
-def score_badge(env: BankingSupportEnvironment) -> str:
+def score_text(env):
     s = env.state
-    status_icons = {
-        "active": "🔵",
-        "resolved": "✅",
-        "escalated": "📋",
-        "failed": "❌",
-    }
-    icon = status_icons.get(s.resolution_status, "⚪")
-    return f"{icon} Score: **{s.score:.3f}** | Steps: {s.step_count} | Status: {s.resolution_status.upper()}"
+    icons = {"active": "🔵", "resolved": "✅", "escalated": "📋", "failed": "❌"}
+    icon = icons.get(s.resolution_status, "⚪")
+    return f"{icon} Score: {s.score:.3f}  |  Steps: {s.step_count}  |  Status: {s.resolution_status.upper()}"
 
 
-def parse_llm_json(text: str) -> dict:
+def parse_llm_json(text):
     text = text.strip()
     if text.startswith("```"):
         lines = text.split("\n")
@@ -100,55 +94,45 @@ def parse_llm_json(text: str) -> dict:
         text = text.strip()
     try:
         return json.loads(text)
-    except json.JSONDecodeError:
-        start, end = text.find("{"), text.rfind("}") + 1
-        if start >= 0 and end > start:
+    except Exception:
+        s, e = text.find("{"), text.rfind("}") + 1
+        if s >= 0 and e > s:
             try:
-                return json.loads(text[start:end])
+                return json.loads(text[s:e])
             except Exception:
                 pass
     return {"message": text, "resolve": False}
 
 
 # =============================================================================
-# Event handlers
+# Event handlers (use global SESSION, no gr.State for complex objects)
 # =============================================================================
 
 def do_start(task_name):
     env = BankingSupportEnvironment()
     obs = env.reset(task_name=task_name)
+    SESSION["env"] = env
+    SESSION["rewards"] = []
 
     diff, icon, short_desc = TASK_META.get(task_name, ("", "", task_name))
     task_text = f"{icon} [{diff}] {short_desc}\n\n{obs.task_description}"
     tools_text = " | ".join(obs.available_tools)
     chat = history_to_chat(obs.conversation_history)
-    rewards_rows = []
-    tool_result_text = obs.tool_result or ""
 
     return (
-        env,                  # env_state
-        [],                   # rewards_state
-        chat,                 # chatbot
-        task_text,            # task_desc
-        tools_text,           # tools_box
-        tool_result_text,     # tool_result_box
-        score_badge(env),     # score_display
-        rewards_rows,         # rewards_df
-        gr.update(value="(none)"),  # tool_select reset
-        gr.update(value="{}"),       # tool_args reset
-        gr.update(value=""),         # message_input reset
-        gr.update(value=False),      # resolve_check reset
+        chat,
+        task_text,
+        tools_text,
+        obs.tool_result or "",
+        score_text(env),
+        [],
     )
 
 
-def do_step(env, rewards_list, tool_name, tool_args_str, message, resolve):
+def do_step(tool_name, tool_args_str, message, resolve):
+    env = SESSION.get("env")
     if env is None:
-        gr.Warning("Click 'Start Task' first.")
-        return env, rewards_list, [], "", score_badge(BankingSupportEnvironment()) if False else "Not started", [], gr.update(), gr.update(), gr.update(), gr.update()
-
-    if env.state.done:
-        gr.Info("Task already completed.")
-        return env, rewards_list, history_to_chat(env.state.conversation_history if hasattr(env.state, "conversation_history") else []), env.state.tool_result if hasattr(env.state, "tool_result") else "", score_badge(env), rewards_list, gr.update(), gr.update(), gr.update(), gr.update()
+        return [], "Click Start Task first.", "", "Not started", []
 
     tool_args = {}
     if tool_args_str.strip() not in ("", "{}"):
@@ -168,253 +152,180 @@ def do_step(env, rewards_list, tool_name, tool_args_str, message, resolve):
     step = env.state.step_count
     reward = obs.reward if obs.reward is not None else 0.0
 
-    action_label = action.tool_name or ("msg" if action.message else "noop")
+    label = action.tool_name or ("msg" if action.message else "noop")
     if action.resolve:
-        action_label += " + resolve"
+        label += "+resolve"
 
-    rewards_list = rewards_list + [[step, action_label, f"{reward:+.2f}", "✅" if obs.done else "—"]]
-    chat = history_to_chat(obs.conversation_history)
-    tool_result_text = obs.tool_result or ""
+    SESSION["rewards"].append([step, label, f"{reward:+.2f}", "✅" if obs.done else "—"])
 
     return (
-        env,
-        rewards_list,
-        chat,
-        tool_result_text,
-        score_badge(env),
-        rewards_list,
-        gr.update(value="(none)"),
-        gr.update(value="{}"),
-        gr.update(value=""),
-        gr.update(value=False),
+        history_to_chat(obs.conversation_history),
+        obs.tool_result or "",
+        score_text(env),
+        SESSION["rewards"],
     )
 
 
-def do_run_agent(task_name, progress=gr.Progress(track_tqdm=True)):
+def do_run_agent(task_name):
     API_KEY = os.getenv("HF_TOKEN") or os.getenv("OPENAI_API_KEY") or os.getenv("API_KEY")
     MODEL_NAME = os.getenv("MODEL_NAME") or "Qwen/Qwen2.5-72B-Instruct"
     API_BASE_URL = os.getenv("API_BASE_URL") or "https://router.huggingface.co/v1"
 
     if not API_KEY:
-        gr.Warning("No API key found. Set HF_TOKEN environment variable.")
-        return None, [], [], "", "⚠️ No API key — set HF_TOKEN", []
+        return [], "", "⚠️ No API key — set HF_TOKEN in Space secrets", []
 
     from openai import OpenAI
     client = OpenAI(api_key=API_KEY, base_url=API_BASE_URL)
 
     env = BankingSupportEnvironment()
     obs = env.reset(task_name=task_name)
-    rewards_list = []
-    MAX_STEPS = 15
+    SESSION["env"] = env
+    SESSION["rewards"] = []
 
-    progress(0, desc="Starting agent...")
-
-    for step_num in range(MAX_STEPS):
+    for _ in range(15):
         if obs.done:
             break
 
-        progress(step_num / MAX_STEPS, desc=f"Step {step_num + 1} — {env.state.resolution_status}")
-
-        parts = [f"TASK: {obs.task_description}\n",
-                 f"AVAILABLE TOOLS: {', '.join(obs.available_tools)}\n",
-                 "CONVERSATION SO FAR:"]
-        for msg in obs.conversation_history:
-            parts.append(f"  [{msg['role'].upper()}]: {msg['content']}")
+        parts = [f"TASK: {obs.task_description}",
+                 f"AVAILABLE TOOLS: {', '.join(obs.available_tools)}",
+                 "CONVERSATION:"]
+        for m in obs.conversation_history:
+            parts.append(f"  [{m['role'].upper()}]: {m['content']}")
         if obs.tool_result:
-            parts.append(f"\nLAST TOOL RESULT:\n{obs.tool_result}")
-        parts.append("\nRespond with your next action as JSON:")
-        prompt = "\n".join(parts)
+            parts.append(f"LAST TOOL RESULT:\n{obs.tool_result}")
+        parts.append("Respond with JSON:")
 
         try:
-            response = client.chat.completions.create(
+            resp = client.chat.completions.create(
                 model=MODEL_NAME,
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": prompt},
+                    {"role": "user", "content": "\n".join(parts)},
                 ],
                 temperature=0.3,
                 max_tokens=500,
             )
-            llm_text = response.choices[0].message.content or ""
-        except Exception as e:
-            llm_text = json.dumps({"message": "Let me look into this for you.", "tool_name": "get_account"})
+            llm_text = resp.choices[0].message.content or ""
+        except Exception:
+            llm_text = json.dumps({"tool_name": "get_account", "message": "Let me check your account."})
 
-        action_data = parse_llm_json(llm_text)
+        d = parse_llm_json(llm_text)
         action = BankingSupportAction(
-            tool_name=action_data.get("tool_name"),
-            tool_args=action_data.get("tool_args", {}),
-            message=action_data.get("message"),
-            resolve=action_data.get("resolve", False),
+            tool_name=d.get("tool_name"),
+            tool_args=d.get("tool_args", {}),
+            message=d.get("message"),
+            resolve=d.get("resolve", False),
         )
-
         obs = env.step(action)
         step = env.state.step_count
         reward = obs.reward if obs.reward is not None else 0.0
-
-        action_label = action.tool_name or "message"
+        label = action.tool_name or "message"
         if action.resolve:
-            action_label += " + resolve"
+            label += "+resolve"
+        SESSION["rewards"].append([step, label, f"{reward:+.2f}", "✅" if obs.done else "—"])
 
-        rewards_list.append([step, action_label, f"{reward:+.2f}", "✅" if obs.done else "—"])
-
-    progress(1.0, desc="Done!")
-
-    chat = history_to_chat(obs.conversation_history)
-    tool_result_text = obs.tool_result or ""
-
-    return env, rewards_list, chat, tool_result_text, score_badge(env), rewards_list
+    return (
+        history_to_chat(obs.conversation_history),
+        obs.tool_result or "",
+        score_text(env),
+        SESSION["rewards"],
+    )
 
 
 # =============================================================================
 # Build Gradio app
 # =============================================================================
 
-def create_gradio_app() -> gr.Blocks:
+def create_gradio_app():
     task_choices = [(f"{icon} {t.replace('_', ' ').title()} [{diff}]", t)
                     for t, (diff, icon, _) in TASK_META.items()]
 
     with gr.Blocks(
-        title="🏦 Banking Support Agent",
+        title="Banking Support Agent",
         theme=gr.themes.Soft(),
-        css="footer { display: none !important; }",
     ) as demo:
 
-        # ── Header ──────────────────────────────────────────────────────────
         gr.Markdown("""
-        # 🏦 Banking Support Agent Environment
-        **Team WIZARDIAN** · OpenEnv Hackathon · 5 Tasks · Partial-Credit Rewards
+# 🏦 Banking Support Agent Environment
+**Team WIZARDIAN** · OpenEnv Hackathon · 5 Tasks · Partial-Credit Rewards
 
-        An AI agent trained to handle real banking customer support scenarios — from simple balance inquiries
-        to active account takeover attacks. Select a task, then either **interact manually** or let the
-        **AI Agent** solve it automatically and watch the rewards accumulate step-by-step.
+Select a task and click **Start Task**, then interact manually or click **Run AI Agent** to watch it solve the task automatically with live rewards.
         """)
 
-        # ── State ────────────────────────────────────────────────────────────
-        env_state = gr.State(None)
-        rewards_state = gr.State([])
-
-        # ── Task selector + controls ─────────────────────────────────────────
         with gr.Row():
             with gr.Column(scale=3):
                 task_dropdown = gr.Dropdown(
                     choices=task_choices,
                     value="balance_inquiry",
                     label="Select Task",
-                    info="5 tasks from Easy → Hard",
+                    info="5 tasks ranging from Easy to Hard",
                 )
                 with gr.Row():
-                    start_btn = gr.Button("▶  Start Task", variant="primary", scale=2)
-                    run_agent_btn = gr.Button("🤖  Run AI Agent", variant="secondary", scale=2)
-
+                    start_btn = gr.Button("▶  Start Task", variant="primary")
+                    run_agent_btn = gr.Button("🤖  Run AI Agent", variant="secondary")
             with gr.Column(scale=2):
-                score_display = gr.Markdown(
-                    value="⚪ Click **Start Task** to begin",
-                    elem_classes=["score-md"],
-                    label="Live Score",
+                score_display = gr.Textbox(
+                    value="Click Start Task to begin",
+                    label="Live Score & Status",
+                    interactive=False,
                 )
 
-        # ── Task info ────────────────────────────────────────────────────────
         with gr.Row():
-            task_desc = gr.Textbox(
-                label="Task Description", interactive=False, lines=2, scale=3,
-            )
-            tools_box = gr.Textbox(
-                label="Available Tools", interactive=False, scale=2,
-            )
+            task_desc = gr.Textbox(label="Task Description", interactive=False, lines=2, scale=3)
+            tools_box = gr.Textbox(label="Available Tools", interactive=False, scale=2)
 
-        # ── Chat + rewards ───────────────────────────────────────────────────
         with gr.Row():
             with gr.Column(scale=3):
-                chatbot = gr.Chatbot(
-                    label="💬 Customer Conversation",
-                    height=420,
-                )
-                tool_result_box = gr.Textbox(
-                    label="🔧 Last Tool Result", interactive=False, lines=3,
-                )
-
+                chatbot = gr.Chatbot(label="💬 Conversation", height=400)
+                tool_result_box = gr.Textbox(label="Last Tool Result", interactive=False, lines=3)
             with gr.Column(scale=2):
                 rewards_df = gr.DataFrame(
                     headers=["Step", "Action", "Reward", "Done"],
-                    label="📊 Step-by-Step Rewards",
+                    label="📊 Step Rewards",
                     interactive=False,
                 )
                 gr.Markdown("""
-                **Reward Guide:**
-                - `+0.10` each completed tool use
-                - `+0.20` correct diagnosis
-                - `+0.30` proper resolution
-                - `−0.10` wrong tool in context
-                - Max score: **1.000**
+**Reward Guide:**
+- `+0.10` each correct tool use
+- `+0.20` correct diagnosis
+- `+0.30` proper resolution
+- `−0.10` wrong tool used
+- Max score: **1.000**
                 """)
 
-        # ── Manual interaction ───────────────────────────────────────────────
-        gr.Markdown("---\n### 🎮 Try It Yourself — Manual Interaction")
+        gr.Markdown("### 🎮 Manual Interaction")
         with gr.Row():
-            tool_select = gr.Dropdown(
-                choices=["(none)"] + TOOLS,
-                value="(none)",
-                label="Tool to Use",
-                scale=2,
-            )
-            tool_args_input = gr.Textbox(
-                label='Tool Args (JSON, e.g. {"reason": "fraud"})',
-                value="{}",
-                scale=2,
-            )
-            resolve_check = gr.Checkbox(label="✅ Mark Resolved", scale=1)
-
+            tool_select = gr.Dropdown(choices=["(none)"] + TOOLS, value="(none)", label="Tool", scale=2)
+            tool_args_input = gr.Textbox(label='Tool Args (JSON)', value="{}", scale=2)
+            resolve_check = gr.Checkbox(label="Mark Resolved", scale=1)
         with gr.Row():
-            message_input = gr.Textbox(
-                label="Message to Customer",
-                placeholder="Type your response to the customer...",
-                lines=2,
-                scale=5,
-            )
-            send_btn = gr.Button("Send ➤", variant="primary", scale=1)
+            message_input = gr.Textbox(label="Message to Customer", lines=2, scale=5)
+            send_btn = gr.Button("Send", variant="primary", scale=1)
 
-        gr.Markdown("""
-        ---
-        <small>API: `/reset` `/step` `/state` `/grade` `/tasks` · [Swagger Docs](/docs)</small>
-        """)
+        gr.Markdown("<small>API docs: [/docs](/docs)</small>")
 
-        # ── Wire events ──────────────────────────────────────────────────────
-        start_outputs = [
-            env_state, rewards_state, chatbot, task_desc, tools_box,
-            tool_result_box, score_display, rewards_df,
-            tool_select, tool_args_input, message_input, resolve_check,
-        ]
-
+        # Wire up events
         start_btn.click(
             fn=do_start,
             inputs=[task_dropdown],
-            outputs=start_outputs,
+            outputs=[chatbot, task_desc, tools_box, tool_result_box, score_display, rewards_df],
         )
-
-        step_outputs = [
-            env_state, rewards_state, chatbot, tool_result_box,
-            score_display, rewards_df,
-            tool_select, tool_args_input, message_input, resolve_check,
-        ]
 
         send_btn.click(
             fn=do_step,
-            inputs=[env_state, rewards_state, tool_select, tool_args_input, message_input, resolve_check],
-            outputs=step_outputs,
+            inputs=[tool_select, tool_args_input, message_input, resolve_check],
+            outputs=[chatbot, tool_result_box, score_display, rewards_df],
         )
-
-        agent_outputs = [env_state, rewards_state, chatbot, tool_result_box, score_display, rewards_df]
 
         run_agent_btn.click(
             fn=do_run_agent,
             inputs=[task_dropdown],
-            outputs=agent_outputs,
+            outputs=[chatbot, tool_result_box, score_display, rewards_df],
         )
 
     return demo
 
 
-# Run standalone
 if __name__ == "__main__":
     demo = create_gradio_app()
     demo.launch(server_name="0.0.0.0", server_port=7860)
