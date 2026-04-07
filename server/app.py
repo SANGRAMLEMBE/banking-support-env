@@ -14,9 +14,28 @@ except ImportError:
         from banking_support_env.server.banking_support_environment import BankingSupportEnvironment
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 
 app = FastAPI(title="Banking Support Agent Environment")
 _envs = {}
+
+# Mount Gradio UI at /ui (must happen at import time, before uvicorn starts)
+try:
+    import gradio as gr
+    import sys as _sys
+    import os as _os
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+    from gradio_ui import create_gradio_app
+    _demo = create_gradio_app()
+    gr.mount_gradio_app(app, _demo, path="/ui")
+    print("[INFO] Gradio UI mounted at /ui", flush=True)
+except Exception as _e:
+    print(f"[WARNING] Gradio UI not loaded: {_e}", flush=True)
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/ui")
 
 
 @app.get("/health")

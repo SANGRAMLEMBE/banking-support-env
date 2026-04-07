@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy requirements first (for Docker layer caching)
 COPY server/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir fastapi>=0.104.0 uvicorn>=0.24.0 pydantic>=2.0.0 openai \
+RUN pip install --no-cache-dir fastapi uvicorn pydantic openai "gradio>=4.0.0" \
     && pip install --no-cache-dir openenv-core>=0.2.2 || true \
     && rm /tmp/requirements.txt
 
