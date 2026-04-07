@@ -275,11 +275,8 @@ def create_gradio_app() -> gr.Blocks:
 
     with gr.Blocks(
         title="🏦 Banking Support Agent",
-        theme=gr.themes.Soft(primary_hue="blue", neutral_hue="slate"),
-        css="""
-        .score-md { font-size: 1.1em; padding: 8px 12px; border-radius: 8px; background: #f0f4ff; }
-        footer { display: none !important; }
-        """,
+        theme=gr.themes.Soft(),
+        css="footer { display: none !important; }",
     ) as demo:
 
         # ── Header ──────────────────────────────────────────────────────────
@@ -341,7 +338,6 @@ def create_gradio_app() -> gr.Blocks:
                     headers=["Step", "Action", "Reward", "Done"],
                     label="📊 Step-by-Step Rewards",
                     interactive=False,
-                    wrap=True,
                 )
                 gr.Markdown("""
                 **Reward Guide:**
