@@ -65,15 +65,18 @@ Respond ONLY with valid JSON. No extra text, no markdown backticks."""
 # =============================================================================
 
 def history_to_chat(conversation_history: list) -> list:
-    """Convert env conversation history to Gradio chatbot messages format."""
+    """Convert env conversation history to Gradio chatbot tuple format."""
     chat = []
     for msg in conversation_history:
         role = msg.get("role", "")
         content = msg.get("content", "")
         if role == "customer":
-            chat.append({"role": "user", "content": content})
+            chat.append((content, None))
         elif role == "agent":
-            chat.append({"role": "assistant", "content": content})
+            if chat and chat[-1][1] is None:
+                chat[-1] = (chat[-1][0], content)
+            else:
+                chat.append((None, content))
     return chat
 
 
@@ -325,7 +328,6 @@ def create_gradio_app() -> gr.Blocks:
                 chatbot = gr.Chatbot(
                     label="💬 Customer Conversation",
                     height=420,
-                    type="messages",
                 )
                 tool_result_box = gr.Textbox(
                     label="🔧 Last Tool Result", interactive=False, lines=3,
