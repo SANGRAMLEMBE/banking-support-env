@@ -13,29 +13,54 @@ except ImportError:
         from banking_support_env.models import BankingSupportAction, BankingSupportObservation
         from banking_support_env.server.banking_support_environment import BankingSupportEnvironment
 
+import traceback
 from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, HTMLResponse
 
 app = FastAPI(title="Banking Support Agent Environment")
 _envs = {}
+_gradio_error = None
 
 # Mount Gradio UI at /ui (must happen at import time, before uvicorn starts)
 try:
-    import gradio as gr
     import sys as _sys
     import os as _os
-    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+    # Ensure project root (/app) is on sys.path
+    _root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    if _root not in _sys.path:
+        _sys.path.insert(0, _root)
+    import gradio as gr
     from gradio_ui import create_gradio_app
     _demo = create_gradio_app()
     gr.mount_gradio_app(app, _demo, path="/ui")
     print("[INFO] Gradio UI mounted at /ui", flush=True)
 except Exception as _e:
-    print(f"[WARNING] Gradio UI not loaded: {_e}", flush=True)
+    _gradio_error = traceback.format_exc()
+    print(f"[WARNING] Gradio UI not loaded:\n{_gradio_error}", flush=True)
 
 
 @app.get("/", include_in_schema=False)
 def root():
     return RedirectResponse(url="/ui")
+
+
+@app.get("/ui-debug")
+def ui_debug():
+    """Shows Gradio load error if UI failed to mount."""
+    if _gradio_error:
+        return {"gradio_loaded": False, "error": _gradio_error}
+    return {"gradio_loaded": True, "ui_path": "/ui"}
+
+
+@app.get("/ui", include_in_schema=False)
+def ui_fallback():
+    """Fallback shown only if Gradio failed to mount (Gradio overrides this route when loaded)."""
+    if _gradio_error:
+        return HTMLResponse(f"""
+        <h2>Gradio UI failed to load</h2>
+        <p>Use <a href="/docs">/docs</a> for the API.</p>
+        <pre style="background:#fee;padding:12px">{_gradio_error}</pre>
+        """)
 
 
 @app.get("/health")
