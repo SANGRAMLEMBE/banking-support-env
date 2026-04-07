@@ -70,12 +70,9 @@ def history_to_chat(conversation_history):
         role = msg.get("role", "")
         content = msg.get("content", "")
         if role == "customer":
-            chat.append((content, None))
+            chat.append({"role": "user", "content": content})
         elif role == "agent":
-            if chat and chat[-1][1] is None:
-                chat[-1] = (chat[-1][0], content)
-            else:
-                chat.append((None, content))
+            chat.append({"role": "assistant", "content": content})
     return chat
 
 
