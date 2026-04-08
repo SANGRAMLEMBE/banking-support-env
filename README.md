@@ -7,78 +7,110 @@ sdk: docker
 pinned: false
 ---
 
-# Banking Support Agent Environment
+# 🏦 Banking Support Agent Environment
+
+**Team WIZARDIAN** · OpenEnv Hackathon Submission
 
 A realistic banking/fintech customer support simulation for training and evaluating AI agents using the [OpenEnv](https://github.com/meta-pytorch/OpenEnv) framework.
+
+## 🔗 Quick Links
+
+| | Link |
+|---|---|
+| **Live Demo (UI)** | https://wizardian-banking-support-env.hf.space/ui |
+| **API Docs** | https://wizardian-banking-support-env.hf.space/docs |
+| **Health Check** | https://wizardian-banking-support-env.hf.space/health |
+| **GitHub** | https://github.com/SANGRAMLEMBE/banking-support-env |
 
 ## Motivation
 
 Banking customer support is one of the most common yet high-stakes applications of AI agents. Mistakes can cost real money, violate regulations, or erode customer trust. This environment simulates real support scenarios — from simple balance inquiries to complex fraud disputes — giving agents a safe sandbox to learn proper tool usage, policy compliance, and professional communication.
 
 Unlike generic customer support simulations, this environment includes:
-- **Banking-specific policy constraints** (refund limits, escalation thresholds, regulatory requirements)
+- **Banking-specific policy constraints** (RBI refund limits, escalation thresholds, SAR filing)
 - **A simulated backend** with realistic account data, transaction histories, and fraud detection
 - **Multi-step tool chaining** where the agent must gather information, make decisions, and act in the correct order
 - **Partial-credit reward shaping** that guides learning throughout the episode, not just at the end
+- **Anti-reward-hacking** — redundant tool calls are penalized
 
-## Environment Description
+## Tasks
 
-The agent plays the role of a banking support agent handling customer tickets. Each episode presents a customer issue that requires investigation and resolution using available tools.
+| Task | Difficulty | Optimal Steps | Scenario |
+|------|-----------|--------------|----------|
+| `balance_inquiry` | Easy | 4 | Customer sees an unrecognized charge |
+| `fraud_dispute` | Medium | 6 | Stolen card with unauthorized purchases |
+| `loan_emi_dispute` | Medium | 5 | Duplicate EMI debit + overdraft fee |
+| `complex_escalation` | Hard | 8 | High-value wire fraud + RBI SAR compliance |
+| `account_takeover` | Hard | 7 | Active account takeover — no money lost yet |
 
-### Action Space
+## Available Tools
 
+| Tool | Description |
+|------|-------------|
+| `get_account` | Retrieve customer account details |
+| `get_transactions` | Fetch transaction history |
+| `check_fraud` | Run fraud detection on transactions |
+| `block_card` | Block a compromised card |
+| `initiate_refund` | Process a refund (limit: Rs 1,00,000) |
+| `waive_fee` | Waive a fee caused by bank system error |
+| `escalate` | Escalate to senior manager |
+
+## Action & Observation Space
+
+### Action
 | Field | Type | Description |
 |-------|------|-------------|
-| `tool_name` | `Optional[str]` | Tool to invoke: `get_account`, `get_transactions`, `check_fraud`, `block_card`, `initiate_refund`, `escalate` |
-| `tool_args` | `Dict[str, Any]` | Arguments for the tool |
+| `tool_name` | `Optional[str]` | Tool to invoke |
+| `tool_args` | `Dict` | Arguments for the tool |
 | `message` | `Optional[str]` | Message to send to the customer |
-| `resolve` | `bool` | Set `True` when the agent considers the ticket resolved |
+| `resolve` | `bool` | Set `True` when ticket is resolved |
 
-### Observation Space
-
+### Observation
 | Field | Type | Description |
 |-------|------|-------------|
 | `customer_message` | `str` | Latest message from the customer |
 | `tool_result` | `Optional[str]` | JSON result from the last tool call |
 | `available_tools` | `List[str]` | Tools the agent can use |
-| `task_description` | `str` | Description of the current task |
 | `conversation_history` | `List[Dict]` | Full conversation so far |
 | `done` | `bool` | Whether the episode has ended |
-| `reward` | `float` | Reward for the current step |
-| `error` | `Optional[str]` | Error message if action was invalid |
+| `reward` | `float` | Step reward |
 
-## Tasks
+## API Endpoints
 
-### Task 1: Balance Inquiry (Easy)
-**Scenario:** Customer sees an unrecognized charge of Rs 4,999 from "XPay Corp."
-**Optimal steps:** 4
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/health` | GET | Health check |
+| `/reset` | POST | Start a new episode |
+| `/step` | POST | Take an action |
+| `/state` | GET | Get current state |
+| `/grade` | GET | Get rubric/score breakdown |
+| `/tasks` | GET | List all tasks |
 
-### Task 2: Fraud Dispute (Medium)
-**Scenario:** Customer reports 3 unauthorized purchases totaling Rs 37,248 from their stolen card.
-**Optimal steps:** 6
-
-### Task 3: Complex Escalation (Hard)
-**Scenario:** Two unauthorized wire transfers totaling Rs 2,25,000. Account is frozen.
-**Optimal steps:** 8
-
-## Setup & Usage
+## Setup & Local Run
 
 ```bash
+# Clone
+git clone https://huggingface.co/spaces/WIZARDIAN/banking-support-env
+cd banking-support-env
+
 # Install dependencies
 pip install -r server/requirements.txt
 
 # Run server
 python -m uvicorn server.app:app --host 0.0.0.0 --port 7860
 
-# Run inference
+# Run inference agent (requires HF_TOKEN)
 export HF_TOKEN="your-token"
 python inference.py
 ```
 
-## Baseline Scores
+## Reward Structure
 
-| Task | Score | Steps |
-|------|-------|-------|
-| balance_inquiry | ~0.70 | 4-5 |
-| fraud_dispute | ~0.65 | 6-8 |
-| complex_escalation | ~0.55 | 8-10 |
+| Criterion | Reward |
+|-----------|--------|
+| Correct tool use (first time) | +0.10 |
+| Correct diagnosis | +0.20 |
+| Proper resolution / escalation | +0.30 |
+| Wrong tool in context | −0.10 |
+| Redundant tool call (back-to-back) | −0.05 |
+| Max score | **1.000** |
