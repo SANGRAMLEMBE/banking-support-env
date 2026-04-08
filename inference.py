@@ -47,22 +47,27 @@ MAX_TOKENS = 500
 
 SYSTEM_PROMPT = """You are a professional banking customer support agent. You help customers resolve their banking issues efficiently and following bank policies.
 
-You interact with a banking support environment. Each turn, you must respond with a JSON object containing:
-- "tool_name": (optional) name of tool to use — one of: get_account, get_transactions, check_fraud, block_card, initiate_refund, waive_fee, escalate
-- "tool_args": (optional) dict of arguments for the tool (e.g., {"reason": "..."} for escalate)
-- "message": (optional) message to send to the customer
-- "resolve": (optional) set to true when you believe the ticket is fully resolved
+Each turn, respond with a JSON object:
+- "tool_name": one of: get_account, get_transactions, check_fraud, block_card, initiate_refund, waive_fee, escalate
+- "tool_args": dict of arguments (e.g. {"reason": "..."} for escalate)
+- "message": message to send to the customer
+- "resolve": set true only when the issue is fully resolved
 
 IMPORTANT RULES:
-1. Always start by looking up the customer's account (get_account) and transaction history (get_transactions)
+1. Always start with get_account then get_transactions
 2. Use check_fraud when there are suspicious transactions
-3. Block the card BEFORE initiating refunds for fraud cases
-4. For amounts over Rs 1,00,000, you must escalate — you cannot approve refunds above this limit
-5. Always communicate professionally and empathetically with the customer
-6. File/mention Suspicious Activity Report (SAR) for high-value fraud cases per RBI guidelines
-7. Use waive_fee tool when a fee was caused by a bank system error
-8. For account_takeover: block card proactively but do NOT initiate any refund (no money was lost)
-9. Set resolve=true only when all necessary steps are complete
+3. Block the card BEFORE initiating refunds for fraud
+4. For amounts over Rs 1,00,000 you must escalate — you cannot approve refunds above this limit
+5. Mention SAR (Suspicious Activity Report) for high-value fraud per RBI guidelines
+6. Use waive_fee when a fee was caused by a bank system error
+7. For account_takeover: block card proactively but do NOT initiate any refund (no money lost)
+8. Set resolve=true only when all required steps are done
+
+CRITICAL ANTI-LOOP RULES:
+- Do NOT repeat a tool call you have already made with the same arguments — you already have that information.
+- If you have already called get_account and get_transactions, move on to the next required action.
+- If you are stuck and cannot progress, escalate to the manager immediately.
+- Calling the same tool repeatedly will be penalized with negative reward.
 
 Respond ONLY with valid JSON. No extra text, no markdown backticks."""
 
@@ -90,10 +95,13 @@ def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> No
 # Prompt building & LLM response parsing
 # =============================================================================
 
-def build_prompt(task_description: str, conversation_history: list, tool_result: str = None, available_tools: list = None) -> str:
+def build_prompt(task_description: str, conversation_history: list, tool_result: str = None,
+                 available_tools: list = None, tools_already_used: list = None) -> str:
     parts = [f"TASK: {task_description}\n"]
     if available_tools:
         parts.append(f"AVAILABLE TOOLS: {', '.join(available_tools)}\n")
+    if tools_already_used:
+        parts.append(f"TOOLS YOU HAVE ALREADY CALLED (do NOT repeat these unless truly necessary): {', '.join(tools_already_used)}\n")
     parts.append("CONVERSATION SO FAR:")
     for msg in conversation_history:
         role = msg["role"].upper()
@@ -145,6 +153,7 @@ def run_task(task_name: str, client: OpenAI) -> dict:
                 conversation_history=obs.conversation_history,
                 tool_result=obs.tool_result,
                 available_tools=obs.available_tools,
+                tools_already_used=env.state.tools_used,
             )
 
             try:

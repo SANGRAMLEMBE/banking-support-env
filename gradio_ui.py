@@ -54,6 +54,11 @@ RULES:
 7. For account_takeover: block card but do NOT initiate refund
 8. Set resolve=true only when done
 
+CRITICAL ANTI-LOOP RULES:
+- Do NOT repeat a tool you have already called — you already have that data.
+- If you are stuck and cannot progress, escalate to the manager immediately.
+- Repeating the same tool call will be penalized with negative reward.
+
 Respond ONLY with valid JSON."""
 
 # Global session (single-user demo)
@@ -184,8 +189,10 @@ def do_run_agent(task_name):
             break
 
         parts = [f"TASK: {obs.task_description}",
-                 f"AVAILABLE TOOLS: {', '.join(obs.available_tools)}",
-                 "CONVERSATION:"]
+                 f"AVAILABLE TOOLS: {', '.join(obs.available_tools)}"]
+        if env.state.tools_used:
+            parts.append(f"TOOLS ALREADY CALLED (do NOT repeat): {', '.join(env.state.tools_used)}")
+        parts.append("CONVERSATION:")
         for m in obs.conversation_history:
             parts.append(f"  [{m['role'].upper()}]: {m['content']}")
         if obs.tool_result:
