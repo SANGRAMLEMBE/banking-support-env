@@ -41,7 +41,9 @@ except Exception as _e:
 
 @app.get("/", include_in_schema=False)
 def root():
-    return RedirectResponse(url="/ui")
+    if _gradio_error is None:
+        return RedirectResponse(url="/ui")
+    return RedirectResponse(url="/docs")
 
 
 @app.get("/ui-debug")
