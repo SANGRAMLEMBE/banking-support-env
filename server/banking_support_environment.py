@@ -515,6 +515,11 @@ class BankingSupportEnvironment(Environment):
     # =========================================================================
 
     def _execute_tool(self, tool_name: str, tool_args: Dict) -> Tuple[Optional[str], float, Optional[str]]:
+        # Penalize redundant tool calls — calling same tool twice in a row gets -0.05
+        if self._actions_taken and self._actions_taken[-1].get("tool") == tool_name:
+            result, _, error = self._get_tool_handler(tool_name, tool_args)
+            return result, -0.05, error
+
         tool_handlers = {
             "get_account": self._tool_get_account,
             "get_transactions": self._tool_get_transactions,
@@ -528,7 +533,27 @@ class BankingSupportEnvironment(Environment):
         if tool_name not in tool_handlers:
             return None, -0.05, f"Unknown tool: {tool_name}. Available: {list(tool_handlers.keys())}"
 
-        return tool_handlers[tool_name](tool_args)
+        result, reward, error = tool_handlers[tool_name](tool_args)
+        # Already called this tool before (not back-to-back, but repeated) — give 0 reward
+        if tool_name in self._tools_used:
+            reward = 0.0
+        return result, reward, error
+
+    def _get_tool_handler(self, tool_name: str, tool_args: Dict) -> Tuple[Optional[str], float, Optional[str]]:
+        """Execute a tool without reward — used for redundant call penalty."""
+        handlers = {
+            "get_account": self._tool_get_account,
+            "get_transactions": self._tool_get_transactions,
+            "check_fraud": self._tool_check_fraud,
+            "block_card": self._tool_block_card,
+            "initiate_refund": self._tool_initiate_refund,
+            "waive_fee": self._tool_waive_fee,
+            "escalate": self._tool_escalate,
+        }
+        if tool_name in handlers:
+            result, _, error = handlers[tool_name](tool_args)
+            return result, 0.0, error
+        return None, 0.0, None
 
     def _tool_get_account(self, args: Dict) -> Tuple[str, float, Optional[str]]:
         self._grading_flags["looked_up_account"] = True
